@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Planificador de Carga Niagara - v8.4 Final</title>
+    <style>
+        /* ============================================= */
+        /* === VARIABLES Y ESTILOS GLOBALES (TEMA) === */
+        /* ============================================= */
+        :root {
+            --font-main: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+            --ease-out-cubic: cubic-bezier(0.215, 0.610, 0.355, 1);
+            --bg-primary: #f0f2f5; --bg-panel: #ffffff; --bg-inset: #e9ecef;
+            --text-primary: #1c1e21; --text-secondary: #606770; --text-placeholder: #8a929f;
+            --border-color: #ced4da; --accent-primary: #0d6efd; --accent-primary-hover: #0b5ed7;
+            --accent-danger: #dc3545; --accent-success: #198754; --accent-warning: #ffc107;
+            --focus-ring-color: rgba(13, 110, 253, 0.25);
+            --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05); --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        body.dark-mode {
+            --bg-primary: #18191a; --bg-panel: #242526; --bg-inset: #3a3b3c;
+            --text-primary: #e4e6eb; --text-secondary: #b0b3b8; --text-placeholder: #8a929f;
+            --border-color: #495057; --accent-primary: #2386fd; --accent-primary-hover: #4b9cff;
+            --accent-danger: #e74c3c; --accent-success: #20c997; --accent-warning: #fdc523;
+            --focus-ring-color: rgba(35, 134, 253, 0.3);
+            --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2); --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.3);
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            font-family: var(--font-main); background-color: var(--bg-primary); color: var(--text-primary);
+            margin: 0; line-height: 1.5; font-size: 14px;
+            transition: background-color 0.3s var(--ease-out-cubic), color 0.3s var(--ease-out-cubic);
+        }
+        
+        /* ============================================= */
+        /* === LAYOUT PRINCIPAL Y COMPONENTES UI === */
+        /* ============================================= */
+        .app-header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 8px 16px; background-color: var(--bg-panel);
+            border-bottom: 1px solid var(--border-color); box-shadow: var(--shadow-sm);
+            position: sticky; top: 0; z-index: 100;
+        }
+        .app-header h1 { font-size: 1.25rem; margin: 0; }
+        .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .app-container { display: grid; gap: 16px; padding: 16px; height: calc(100vh - 57px); }
+
+        @media (min-width: 992px) { .app-container { grid-template-columns: 550px 1fr; } }
+        @media (max-width: 991.98px) { .app-container { grid-template-columns: 1fr; height: auto; } .config-panel { order: 2; } .display-panel { order: 1; min-height: 50vh; } }
+
+        .config-panel, .display-panel {
+            background-color: var(--bg-panel); border-radius: 8px; box-shadow: var(--shadow-sm);
+            padding: 16px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+        }
+        .card { border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-primary); }
+        .card-header { padding: 8px 12px; font-weight: 600; border-bottom: 1px solid var(--border-color); background-color: var(--bg-inset); }
+        .card-body { padding: 12px; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+        .form-group { display: flex; flex-direction: column; gap: 4px; }
+        .form-group label { font-weight: 500; font-size: 0.8rem; color: var(--text-secondary); }
+        .form-group input, .form-group select {
+            width: 100%; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 4px;
+            background-color: var(--bg-panel); color: var(--text-primary); font-size: 0.9rem;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .form-group input:focus, .form-group select:focus { outline: none; border-color: var(--accent-primary); box-shadow: 0 0 0 3px var(--focus-ring-color); }
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+            padding: 6px 12px; border-radius: 4px; border: 1px solid transparent; font-weight: 600;
+            cursor: pointer; transition: all 0.2s ease; font-size: 0.85rem; text-align: center; white-space: nowrap;
+        }
+        .btn-primary { background-color: var(--accent-primary); color: #fff; border-color: var(--accent-primary); }
+        .btn-primary:hover { background-color: var(--accent-primary-hover); border-color: var(--accent-primary-hover); }
+        .btn-secondary { background-color: var(--bg-inset); color: var(--text-primary); border-color: var(--border-color); }
+        .btn-secondary:hover { filter: brightness(0.95); }
+        .btn-danger { background-color: var(--accent-danger); color: #fff; border-color: var(--accent-danger); }
+        .btn-danger:hover { filter: brightness(0.9); }
+        
+        /* ============================================= */
+        /* === PANELES DE CONFIGURACIÓN Y VISUALIZACIÓN === */
+        /* ============================================= */
+        #product-list-container { display: flex; flex-direction: column; gap: 8px; max-height: 30vh; overflow-y: auto; padding: 5px; }
+        .product-row {
+            display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 0.5fr; gap: 8px;
+            align-items: center; padding: 8px; border: 1px solid var(--border-color);
+            border-left-width: 4px; border-radius: 4px;
+        }
+        .product-row .form-group { gap: 0; }
+        .product-row input[type="color"] { padding: 2px; height: 28px; width: 28px; border-radius: 50%; }
+        .truck-view-container { flex-grow: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 16px; background-color: var(--bg-primary); border-radius: 6px; position: relative; }
+        #truck-grid {
+            display: grid; gap: 4px; border: 2px solid var(--text-secondary); padding: 4px;
+            background: repeating-conic-gradient(var(--bg-inset) 0% 25%, transparent 0% 50%) 50% / 10px 10px;
+            position: relative; width: 100%; max-width: 450px; margin: 0 auto;
+        }
+        .grid-label { position: absolute; left: 50%; transform: translateX(-50%); font-weight: bold; color: var(--text-secondary); background-color: var(--bg-primary); padding: 0 8px; }
+        .grid-label.top { top: -10px; } .grid-label.bottom { bottom: -10px; }
+        .grid-cell { aspect-ratio: 1 / 1.2; background-color: var(--bg-panel); border: 1px dashed var(--border-color); border-radius: 4px; position: relative; transition: background-color 0.2s, box-shadow 0.2s; }
+        .grid-cell.drag-over { background-color: color-mix(in srgb, var(--accent-primary) 20%, transparent); box-shadow: inset 0 0 0 2px var(--accent-primary); }
+        .pallet {
+            width: 100%; height: 100%; border-radius: 3px; cursor: grab;
+            display: flex; align-items: center; justify-content: center; padding: 4px;
+            font-size: 1.1rem; font-weight: bold; text-align: center; color: white;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.6); user-select: none; box-shadow: var(--shadow-sm);
+        }
+        .pallet.dragging { opacity: 0.5; }
+        .capacity-indicator { padding: 8px; text-align: center; font-weight: 500; background-color: var(--bg-inset); border-radius: 0 0 6px 6px; transition: color 0.3s, background-color 0.3s; }
+        .capacity-indicator.over-capacity { background-color: var(--accent-danger); color: white; }
+        
+        /* ============================================= */
+        /* === UTILIDADES Y ESTILOS DE IMPRESIÓN === */
+        /* ============================================= */
+        .manifest-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        .manifest-table th, .manifest-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border-color); }
+        .manifest-table th { font-weight: 600; color: var(--text-secondary); }
+        .manifest-table tfoot td { font-weight: bold; }
+        #toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 1000; display: flex; flex-direction: column; gap: 10px; }
+        .toast { padding: 12px 16px; border-radius: 6px; color: #fff; font-weight: 600; box-shadow: var(--shadow-md); opacity: 0; transform: translateX(100%); animation: slideIn 0.5s var(--ease-out-cubic) forwards, fadeOut 0.5s 4.5s forwards; }
+        .toast.success { background-color: var(--accent-success); } .toast.error { background-color: var(--accent-danger); } .toast.warn { background-color: var(--accent-warning); color: #000; }
+        @keyframes slideIn { to { transform: translateX(0); opacity: 1; } } @keyframes fadeOut { to { opacity: 0; } }
+        [data-tooltip] { position: relative; } [data-tooltip]::after { content: attr(data-tooltip); position: absolute; bottom: 125%; left: 50%; transform: translateX(-50%); background-color: #333; color: #fff; padding: 4px 8px; border-radius: 4px; font-size: 12px; white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; z-index: 1001; } [data-tooltip]:hover::after { opacity: 1; visibility: visible; }
+
+        @media print {
+            @page {
+                size: letter landscape;
+                margin: 1cm;
+            }
+            body {
+                background-color: #fff !important; color: #000 !important;
+                -webkit-print-color-adjust: exact; print-color-adjust: exact;
+                font-size: 9pt;
+            }
+            .app-header, .config-panel { display: none !important; }
+            .app-container { display: block !important; height: auto !important; padding: 0 !important; }
+            #print-area {
+                display: grid !important;
+                grid-template-columns: 4fr 5fr !important;
+                gap: 20px !important;
+                align-items: start !important;
+            }
+            .display-panel, .card {
+                box-shadow: none !important; padding: 0 !important;
+                border: 1px solid #ccc !important;
+                page-break-inside: avoid !important;
+            }
+            .truck-view-container { padding: 10px; height: 100%; }
+            #truck-grid { max-width: 100%; border-width: 1px; gap: 2px; }
+            .pallet { text-shadow: none; border: 1px solid #333; font-size: 8pt; }
+            .manifest-table { font-size: 9pt; }
+        }
+    </style>
+</head>
+<body>
+
+    <header class="app-header">
+        <h1>Planificador de Carga</h1>
+        <div class="header-actions">
+            <button id="save-btn" class="btn btn-secondary" data-tooltip="Guardar Estado (Alt+S)">Guardar</button>
+            <button id="export-pdf-btn" class="btn btn-secondary" data-tooltip="Exportar como PDF">Exportar PDF</button>
+            <button id="export-jpg-btn" class="btn btn-secondary" data-tooltip="Exportar como JPG (Alt+E)">Exportar JPG</button>
+            <button id="export-png-btn" class="btn btn-primary" data-tooltip="Exportar como PNG (Alt+E)">Exportar PNG</button>
+            <button id="theme-toggle-btn" class="btn btn-secondary" data-tooltip="Alternar Tema (Alt+T)">🌙</button>
+        </div>
+    </header>
+
+    <main class="app-container">
+        <aside class="config-panel">
+            <div class="card">
+                <div class="card-header">1. Detalles del Envío</div>
+                <div class="card-body"><form id="shipment-form" class="form-grid">
+                    <div class="form-group"><label for="stage">Stage/Andén</label><input type="number" id="stage" min="1" max="46" required></div>
+                    <div class="form-group"><label for="trailerNumber">Número de Caja</label><input type="text" id="trailerNumber"></div>
+                    <div class="form-group" style="grid-column: 1 / -1;"><label for="deliveryNumber">Delivery/Shipment</label><input type="text" id="deliveryNumber"></div>
+                    <div class="form-group"><label for="carrierLine">Línea Transportista</label><input type="text" id="carrierLine"></div>
+                    <div class="form-group"><label for="destination">Destino</label><input type="text" id="destination"></div>
+                    <div class="form-group"><label for="client">Cliente</label><select id="client"><option value="Walmart">Walmart</option><option value="Oxxo">Oxxo</option><option value="Costco">Costco</option><option value="Otros">Otros</option></select></div>
+                </form></div>
+            </div>
+            <div class="card">
+                <div class="card-header">2. Productos FNG</div>
+                <div class="card-body" id="product-list-container"></div>
+                <div class="card-footer" style="padding: 12px; border-top: 1px solid var(--border-color);"><button id="add-product-btn" class="btn btn-primary" style="width: 100%;">+ Añadir Producto</button></div>
+            </div>
+            <div class="card">
+                <div class="card-header">3. Vehículo y Disposición</div>
+                <div class="card-body">
+                    <div id="vehicle-selector-group" class="form-group"><label for="vehicle-selector" style="font-weight: 600;">Tipo de Vehículo:</label><select id="vehicle-selector" style="flex-grow: 1;"></select></div>
+                    <div style="display: flex; gap: 8px; margin-top: 12px;"><button id="auto-layout-btn" class="btn btn-secondary" style="flex:1;">Disposición Automática</button><button id="clear-truck-btn" class="btn btn-danger" style="flex:1;">Vaciar Camión</button></div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">4. Administrar Catálogo FNG</div>
+                <div class="card-body">
+                    <form id="fng-admin-form" class="form-grid">
+                        <div class="form-group" style="grid-column: 1 / -1;"><label for="fng-admin-select">Editar producto existente</label><select id="fng-admin-select"></select></div>
+                        <div class="form-group"><label for="fng-admin-id">Nuevo ID o para actualizar</label><input type="text" id="fng-admin-id" placeholder="FNGXXXXXX"></div>
+                        <div class="form-group"><label for="fng-admin-pieces">Piezas / Pallet</label><input type="number" id="fng-admin-pieces" min="1"></div>
+                    </form>
+                    <div style="display: flex; gap: 8px; margin-top: 12px;"><button id="fng-admin-save-btn" class="btn btn-primary" style="flex:2;">Añadir / Actualizar</button><button id="fng-admin-delete-btn" class="btn btn-danger" style="flex:1;">Eliminar</button></div>
+                </div>
+            </div>
+        </aside>
+
+        <section class="display-panel" id="print-area">
+            <div class="truck-view-container">
+                <div id="truck-grid"></div>
+                <div class="grid-label top">Fondo de Caja</div>
+                <div class="grid-label bottom">Puertas</div>
+            </div>
+            <div class="capacity-indicator" id="capacity-indicator-main">Seleccione un vehículo para empezar</div>
+            <div class="card" style="margin-top: 16px;">
+                <div class="card-header">Manifiesto de Carga</div>
+                <div class="card-body" id="manifest-container" style="max-height: 25vh; overflow-y: auto;"></div>
+            </div>
+        </section>
+    </main>
+    
+    <div id="toast-container"></div>
+
+    <script>
+    (function() {
+        'use strict';
+
+        // =============================================
+        // ===             CONSTANTES                ===
+        // =============================================
+        
+        const FNG_CATALOG_DEFAULT = {
+            'FNG00012': 84, 'FNG00022': 44, 'FNG00031': 60, 'FNG00032': 60, 'FNG00049': 44,
+            'FNG00051': 60, 'FNG00053': 168, 'FNG00055': 84, 'FNG00061': 72, 'FNG00065': 70,
+            'FNG00074': 70, 'FNG00081': 50, 'FNG00082': 60, 'FNG00090': 70, 'FNG00091': 216,
+            'FNG00129': 60, 'FNG00141': 44, 'FNG100203': 84, 'FNG100204': 70, 'FNG100216': 72,
+            'FNG100221': 42, 'FNG100234': 60, 'FNG100244': 216, 'FNG100264': 72, 'FNG100279': 60,
+            'FNG100285': 72, 'FNG100293': 60, 'FNG100295': 72, 'FNG100322': 48, 'FNG100325': 170,
+            'FNG100329': 170, 'FNG100330': 170, 'FNG100332': 48, 'FNG100334': 96, 'FNG100335': 48,
+            'FNG100336': 96, 'FNG100346': 42, 'FNG100348': 60, 'FNG100350': 170, 'FNG100354': 60,
+            'FNG100358': 216, 'FNG100359': 60
+        };
+
+        const VEHICLE_CONFIGS = {
+            'trailer53': { name: "Trailer 53'", rows: 14, cols: 2 },
+            'trailer48': { name: "Trailer 48'", rows: 14, cols: 2 },
+            'reefer40': { name: "40' Reefer", rows: 12, cols: 2 },
+            'torton': { name: "Torton", rows: 7, cols: 2 },
+            'van35': { name: "Van 3.5t", rows: 3, cols: 2 }
+        };
+
+        const PALLET_COLORS = ['#3498db', '#e74c3c', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#34495e'];
+        const LOCAL_STORAGE_KEY = 'fng-planner-state-v5';
+
+        // =============================================
+        // ===         ESTADO DE LA APLICACIÓN       ===
+        // =============================================
+        let state = {
+            theme: 'light',
+            shipment: { stage: '', trailerNumber: '', deliveryNumber: '', carrierLine: '', destination: '', client: 'Walmart' },
+            products: [],
+            activeVehicleKey: 'trailer53',
+            truckGrid: [],
+            fngCatalog: { ...FNG_CATALOG_DEFAULT }
+        };
+
+        // =============================================
+        // ===        SELECTORES DEL DOM (CACHE)     ===
+        // =============================================
+        const D = document;
+        const $ = (selector) => D.querySelector(selector);
+        
+        const DOM = {
+            body: D.body,
+            header: {
+                saveBtn: $('#save-btn'), exportPdfBtn: $('#export-pdf-btn'), exportJpgBtn: $('#export-jpg-btn'),
+                exportPngBtn: $('#export-png-btn'), themeToggleBtn: $('#theme-toggle-btn'),
+            },
+            config: {
+                shipmentForm: $('#shipment-form'), productListContainer: $('#product-list-container'),
+                addProductBtn: $('#add-product-btn'), vehicleSelector: $('#vehicle-selector'),
+                autoLayoutBtn: $('#auto-layout-btn'), clearTruckBtn: $('#clear-truck-btn'),
+                fngAdminSelect: $('#fng-admin-select'), fngAdminId: $('#fng-admin-id'),
+                fngAdminPieces: $('#fng-admin-pieces'), fngAdminSaveBtn: $('#fng-admin-save-btn'),
+                fngAdminDeleteBtn: $('#fng-admin-delete-btn'),
+            },
+            display: {
+                truckGrid: $('#truck-grid'), capacityIndicator: $('#capacity-indicator-main'),
+                manifestContainer: $('#manifest-container'),
+            },
+            utils: { toastContainer: $('#toast-container') }
+        };
+        
+        // =============================================
+        // ===     LÓGICA DE ESTADO Y PERSISTENCIA   ===
+        // =============================================
+        
+        function saveState(manual = false) {
+            try {
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
+                if (manual) showToast('Progreso guardado.', 'success');
+            } catch (e) { console.error("Error al guardar:", e); showToast('Error al guardar.', 'error'); }
+        }
+
+        function loadState() {
+            const savedState = localStorage.getItem(LOCAL_STORAGE_KEY);
+            if (savedState) {
+                try {
+                    const parsedState = JSON.parse(savedState);
+                    state = { ...state, ...parsedState, 
+                        shipment: {...state.shipment, ...parsedState.shipment},
+                        fngCatalog: parsedState.fngCatalog || state.fngCatalog
+                    };
+                } catch (e) { console.error("Error al parsear estado:", e); }
+            }
+        }
+        
+        function initializeGridState() {
+            const vehicle = VEHICLE_CONFIGS[state.activeVehicleKey];
+            if (!vehicle) state.activeVehicleKey = 'trailer53';
+            const currentVehicle = VEHICLE_CONFIGS[state.activeVehicleKey];
+            state.truckGrid = Array(currentVehicle.rows).fill(null).map(() => Array(currentVehicle.cols).fill(null));
+        }
+
+        // =============================================
+        // ===           LÓGICA DE NEGOCIO           ===
+        // =============================================
+
+        function computeConversion(fngId, value, direction) {
+            const piecesPerPallet = state.fngCatalog[fngId];
+            if (!piecesPerPallet) return null;
+            if (direction === 'piecesToPallets') return Math.ceil((value / piecesPerPallet) * 100) / 100;
+            if (direction === 'palletsToPieces') return Math.floor(value * piecesPerPallet);
+            return null;
+        }
+
+        function autoLayout() {
+            clearTruckGrid(false); 
+            const vehicle = VEHICLE_CONFIGS[state.activeVehicleKey];
+            const palletsToPlace = state.products.flatMap(p => Array(Math.floor(p.pallets)).fill({ productId: p.id, type: 'pallet' }));
+            
+            let placedCount = 0;
+            for (let r = 0; r < vehicle.rows; r++) {
+                for (let c = 0; c < vehicle.cols; c++) {
+                    if (palletsToPlace.length === 0) break;
+                    state.truckGrid[r][c] = palletsToPlace.shift();
+                    placedCount++;
+                }
+                if (palletsToPlace.length === 0) break;
+            }
+
+            if (palletsToPlace.length > 0) showToast(`${palletsToPlace.length} pallets no cupieron.`, 'warn');
+            showToast(`Se colocaron ${placedCount} pallets.`, 'success');
+            renderAll();
+            saveState();
+        }
+
+        function clearTruckGrid(confirm = true) {
+            const isTruckEmpty = !state.truckGrid.flat().some(cell => cell !== null);
+            if (!isTruckEmpty && confirm && !window.confirm("¿Está seguro de que desea vaciar la carga?")) return;
+            
+            initializeGridState();
+            if (confirm) {
+                showToast('Carga vaciada.', 'success');
+                renderAll();
+                saveState();
+            }
+        }
+        
+        // =============================================
+        // ===        FUNCIONES DE RENDERIZADO       ===
+        // =============================================
+
+        function renderAll() {
+            renderShipmentForm();
+            renderVehicleSelector();
+            renderProductList();
+            renderCatalogAdmin();
+            renderGrid();
+            renderManifestAndCapacity();
+        }
+        
+        function renderShipmentForm() { for (const key in state.shipment) { const el = DOM.config.shipmentForm.querySelector(`#${key}`); if (el) el.value = state.shipment[key]; } }
+        
+        function renderVehicleSelector() {
+            DOM.config.vehicleSelector.innerHTML = Object.keys(VEHICLE_CONFIGS).map(key => {
+                const vehicle = VEHICLE_CONFIGS[key];
+                const capacity = vehicle.rows * vehicle.cols;
+                return `<option value="${key}" ${key === state.activeVehicleKey ? 'selected' : ''}>${vehicle.name} (${capacity} Pallets)</option>`
+            }).join('');
+        }
+
+        function renderProductList() {
+            DOM.config.productListContainer.innerHTML = '';
+            const fngDatalist = D.createElement('datalist');
+            fngDatalist.id = 'fng-ids';
+            fngDatalist.innerHTML = Object.keys(state.fngCatalog).sort().map(id => `<option value="${id}"></option>`).join('');
+            
+            if (state.products.length === 0) DOM.config.productListContainer.innerHTML = '<p style="text-align:center; color: var(--text-secondary);">Añada un producto para comenzar.</p>';
+            else {
+                const fragment = D.createDocumentFragment();
+                state.products.forEach(p => fragment.appendChild(createProductRowElement(p)));
+                DOM.config.productListContainer.appendChild(fragment);
+            }
+            DOM.config.productListContainer.appendChild(fngDatalist);
+        }
+
+        function createProductRowElement(product) {
+            const row = D.createElement('div');
+            row.className = 'product-row'; row.dataset.productId = product.id; row.style.borderLeftColor = product.color;
+            row.innerHTML = `<div class="form-group"><label>FNG ID</label><input type="text" list="fng-ids" value="${product.fngId}" class="product-input" data-field="fngId" placeholder="FNGXXXXXX"></div><div class="form-group"><label>Piezas</label><input type="number" value="${product.pieces}" class="product-input" data-field="pieces" min="0" step="1"></div><div class="form-group"><label>Pallets</label><input type="number" value="${product.pallets}" class="product-input" data-field="pallets" min="0" step="0.01"></div><div class="form-group"><label>Peso (kg)</label><input type="number" value="${product.weight}" class="product-input" data-field="weight" min="0" step="0.1"></div><div class="form-group" style="flex-direction: row; align-items: center; gap: 4px;"><input type="color" value="${product.color}" class="product-input" data-field="color" title="Color del pallet"><button class="btn btn-secondary btn-sm product-action" data-action="delete" aria-label="Eliminar producto">&times;</button></div>`;
+            return row;
+        }
+
+        function renderCatalogAdmin() {
+            const select = DOM.config.fngAdminSelect;
+            select.innerHTML = '<option value="">Seleccione para editar...</option>';
+            Object.keys(state.fngCatalog).sort().forEach(id => {
+                const option = D.createElement('option');
+                option.value = id; option.textContent = id;
+                select.appendChild(option);
+            });
+        }
+
+        function renderGrid() {
+            const grid = DOM.display.truckGrid;
+            const vehicle = VEHICLE_CONFIGS[state.activeVehicleKey];
+            grid.innerHTML = ''; grid.style.gridTemplateColumns = `repeat(${vehicle.cols}, 1fr)`;
+            
+            for (let r = 0; r < vehicle.rows; r++) {
+                for (let c = 0; c < vehicle.cols; c++) {
+                    const cell = D.createElement('div');
+                    cell.className = 'grid-cell'; cell.dataset.row = r; cell.dataset.col = c;
+                    const cellContent = state.truckGrid[r]?.[c];
+                    if (cellContent) {
+                        const product = state.products.find(p => p.id === cellContent.productId);
+                        if(product) {
+                            const palletEl = D.createElement('div');
+                            palletEl.className = 'pallet'; palletEl.draggable = true;
+                            palletEl.dataset.productId = product.id; palletEl.dataset.originRow = r; palletEl.dataset.originCol = c;
+                            palletEl.style.backgroundColor = product.color;
+                            palletEl.innerHTML = `<span class="pallet-id">${product.fngId.replace('FNG', '')}</span>`;
+                            cell.appendChild(palletEl);
+                        }
+                    }
+                    grid.appendChild(cell);
+                }
+            }
+        }
+        
+        function renderManifestAndCapacity() {
+            const vehicle = VEHICLE_CONFIGS[state.activeVehicleKey];
+            const maxCapacity = vehicle.rows * vehicle.cols;
+            let palletCount = 0;
+            const manifestData = {};
+            
+            const totalRequiredPallets = state.products.reduce((acc, p) => acc + (p.pallets || 0), 0);
+
+            state.truckGrid.flat().forEach(cell => {
+                if (cell?.type === 'pallet') {
+                    palletCount++;
+                    const product = state.products.find(p => p.id === cell.productId);
+                    if (product) {
+                        if (!manifestData[product.id]) manifestData[product.id] = { fngId: product.fngId, palletCount: 0 };
+                        manifestData[product.id].palletCount++;
+                    }
+                }
+            });
+
+            let totalPallets = 0, totalPieces = 0, totalWeight = 0;
+            Object.values(manifestData).forEach(item => {
+                const product = state.products.find(p => p.fngId === item.fngId);
+                if(product) {
+                    const piecesPerPallet = state.fngCatalog[product.fngId] || 0;
+                    item.totalPieces = item.palletCount * piecesPerPallet;
+                    item.totalWeight = item.palletCount * (product.weight || 0);
+                    totalPallets += item.palletCount; totalPieces += item.totalPieces; totalWeight += item.totalWeight;
+                }
+            });
+
+            DOM.display.capacityIndicator.textContent = `Cargados: ${palletCount} / Requeridos: ${Math.ceil(totalRequiredPallets)} / Capacidad: ${maxCapacity}`;
+            DOM.display.capacityIndicator.classList.toggle('over-capacity', totalRequiredPallets > maxCapacity);
+            
+            let manifestHTML = `<table class="manifest-table"><thead><tr><th>FNG ID</th><th>Pallets</th><th>Piezas</th><th>Peso (kg)</th></tr></thead><tbody>
+                ${Object.values(manifestData).map(item => `<tr><td>${item.fngId||'N/A'}</td><td>${item.palletCount}</td><td>${item.totalPieces.toLocaleString()}</td><td>${item.totalWeight.toLocaleString()}</td></tr>`).join('')}
+                </tbody><tfoot><tr><td><strong>TOTAL</strong></td><td><strong>${totalPallets}</strong></td><td><strong>${totalPieces.toLocaleString()}</strong></td><td><strong>${totalWeight.toLocaleString()}</strong></td></tr></tfoot></table>`;
+            if (Object.keys(manifestData).length === 0) manifestHTML = '<p style="text-align:center; color: var(--text-secondary);">El manifiesto está vacío.</p>';
+            DOM.display.manifestContainer.innerHTML = manifestHTML;
+        }
+
+        // =============================================
+        // ===        MANEJADORES DE EVENTOS         ===
+        // =============================================
+        function initializeEventListeners() {
+            DOM.header.saveBtn.addEventListener('click', () => saveState(true));
+            DOM.header.exportPdfBtn.addEventListener('click', () => window.print());
+            DOM.header.exportJpgBtn.addEventListener('click', () => exportImage('jpeg'));
+            DOM.header.exportPngBtn.addEventListener('click', () => exportImage('png'));
+            DOM.header.themeToggleBtn.addEventListener('click', toggleTheme);
+            
+            DOM.config.shipmentForm.addEventListener('input', handleShipmentFormInput);
+            DOM.config.addProductBtn.addEventListener('click', handleAddProduct);
+            DOM.config.productListContainer.addEventListener('input', handleProductInput);
+            DOM.config.productListContainer.addEventListener('click', handleProductAction);
+            DOM.config.vehicleSelector.addEventListener('change', handleVehicleChange);
+            DOM.config.autoLayoutBtn.addEventListener('click', autoLayout);
+            DOM.config.clearTruckBtn.addEventListener('click', () => clearTruckGrid(true));
+            
+            DOM.config.fngAdminSelect.addEventListener('change', handleFngAdminSelect);
+            DOM.config.fngAdminSaveBtn.addEventListener('click', handleFngAdminSave);
+            DOM.config.fngAdminDeleteBtn.addEventListener('click', handleFngAdminDelete);
+
+            DOM.display.truckGrid.addEventListener('dragstart', handleDragStart);
+            DOM.display.truckGrid.addEventListener('dragover', handleDragOver);
+            DOM.display.truckGrid.addEventListener('dragleave', handleDragLeave);
+            DOM.display.truckGrid.addEventListener('drop', handleDrop);
+
+            D.addEventListener('keydown', handleKeyboardShortcuts);
+            D.addEventListener('input', () => { renderManifestAndCapacity(); saveState(false); });
+            D.addEventListener('drop', () => saveState(false));
+        }
+        
+        function handleShipmentFormInput(e) { if (e.target.id in state.shipment) { state.shipment[e.target.id] = e.target.value; } }
+        function handleAddProduct() { const newProduct = { id: `p${Date.now()}`, fngId: '', pieces: 0, pallets: 0, weight: 0, color: PALLET_COLORS[state.products.length % PALLET_COLORS.length] }; state.products.push(newProduct); renderProductList(); }
+        
+        function handleProductInput(e) {
+            const target = e.target;
+            if (!target.classList.contains('product-input')) return;
+            const row = target.closest('.product-row');
+            if (!row) return;
+
+            const productId = row.dataset.productId;
+            const product = state.products.find(p => p.id === productId);
+            if (!product) return;
+            
+            const field = target.dataset.field;
+            const value = target.type === 'number' ? parseFloat(target.value) || 0 : target.value;
+            product[field] = value;
+
+            if (field === 'pieces') {
+                product.pallets = computeConversion(product.fngId, value, 'piecesToPallets') || 0;
+                row.querySelector('[data-field="pallets"]').value = product.pallets;
+            } else if (field === 'pallets') {
+                product.pieces = computeConversion(product.fngId, value, 'palletsToPieces') || 0;
+                row.querySelector('[data-field="pieces"]').value = product.pieces;
+            } else if (field === 'fngId' && state.fngCatalog[value]) {
+                product.pallets = computeConversion(value, product.pieces, 'piecesToPallets') || 0;
+                row.querySelector('[data-field="pallets"]').value = product.pallets;
+            }
+        }
+        
+        function handleProductAction(e) {
+            const button = e.target.closest('.product-action');
+            if (!button || button.dataset.action !== 'delete') return;
+            const productId = button.closest('.product-row').dataset.productId;
+            const isProductInUse = state.truckGrid.flat().some(cell => cell?.productId === productId);
+            if (isProductInUse && !confirm("Este producto tiene pallets asignados. ¿Desea eliminarlos también del camión?")) return;
+            if (isProductInUse) state.truckGrid = state.truckGrid.map(r => r.map(cell => (cell?.productId === productId ? null : cell)));
+            state.products = state.products.filter(p => p.id !== productId);
+            showToast('Producto eliminado.', 'success');
+            renderAll();
+            saveState();
+        }
+
+        function handleVehicleChange(e) {
+            const newVehicleKey = e.target.value;
+            if (!state.truckGrid.flat().some(cell => cell !== null) || confirm("Cambiar de vehículo vaciará la carga actual. ¿Desea continuar?")) {
+                state.activeVehicleKey = newVehicleKey;
+                clearTruckGrid(false);
+                showToast(`Vehículo cambiado a ${VEHICLE_CONFIGS[newVehicleKey].name}.`, 'success');
+                renderAll();
+                saveState();
+            } else { e.target.value = state.activeVehicleKey; }
+        }
+        
+        function handleFngAdminSelect(e) { const id = e.target.value; DOM.config.fngAdminId.value = id; DOM.config.fngAdminPieces.value = id ? state.fngCatalog[id] : ''; }
+        function handleFngAdminSave() {
+            const id = DOM.config.fngAdminId.value.trim().toUpperCase();
+            const pieces = parseInt(DOM.config.fngAdminPieces.value, 10);
+            if (!id || !pieces || pieces <= 0) { showToast('ID y Piezas válidos son requeridos.', 'error'); return; }
+            state.fngCatalog[id] = pieces;
+            saveState(); renderCatalogAdmin(); renderProductList();
+            showToast(`Catálogo actualizado para ${id}.`, 'success');
+        }
+        function handleFngAdminDelete() {
+            const id = DOM.config.fngAdminSelect.value;
+            if (!id) { showToast('Seleccione un producto a eliminar.', 'warn'); return; }
+            if (confirm(`¿Seguro que desea eliminar ${id} del catálogo? Esta acción es permanente.`)) {
+                delete state.fngCatalog[id];
+                saveState();
+                DOM.config.fngAdminId.value = ''; DOM.config.fngAdminPieces.value = '';
+                renderCatalogAdmin(); renderProductList();
+                showToast(`Producto ${id} eliminado del catálogo.`, 'success');
+            }
+        }
+        
+        let dragPayload = null;
+        function handleDragStart(e) { const palletEl = e.target.closest('.pallet'); if (palletEl) { dragPayload = { productId: palletEl.dataset.productId, originRow: palletEl.dataset.originRow, originCol: palletEl.dataset.originCol }; e.dataTransfer.effectAllowed = 'move'; setTimeout(() => palletEl.classList.add('dragging'), 0); } }
+        function handleDragOver(e) { e.preventDefault(); const cell = e.target.closest('.grid-cell'); if (cell) { D.querySelectorAll('.grid-cell.drag-over').forEach(c => c.classList.remove('drag-over')); cell.classList.add('drag-over'); } }
+        function handleDragLeave(e) { e.target.closest('.grid-cell')?.classList.remove('drag-over'); }
+        function handleDrop(e) {
+            e.preventDefault();
+            D.querySelectorAll('.grid-cell.drag-over, .pallet.dragging').forEach(el => el.classList.remove('drag-over', 'dragging'));
+            const cell = e.target.closest('.grid-cell');
+            if (!cell || !dragPayload) return;
+            const targetRow = parseInt(cell.dataset.row), targetCol = parseInt(cell.dataset.col);
+            const originRow = parseInt(dragPayload.originRow), originCol = parseInt(dragPayload.originCol);
+            const itemToMove = state.truckGrid[originRow][originCol];
+            const itemAtTarget = state.truckGrid[targetRow][targetCol];
+            state.truckGrid[targetRow][targetCol] = itemToMove; state.truckGrid[originRow][originCol] = itemAtTarget; 
+            dragPayload = null; renderGrid(); renderManifestAndCapacity();
+        }
+
+        function handleKeyboardShortcuts(e) { if (e.altKey) { switch (e.key.toLowerCase()) { case 't': e.preventDefault(); toggleTheme(); break; case 's': e.preventDefault(); saveState(true); break; case 'e': e.preventDefault(); exportImage('png'); break; } } }
+        function toggleTheme() { state.theme = state.theme === 'light' ? 'dark' : 'light'; DOM.body.classList.toggle('dark-mode', state.theme === 'dark'); DOM.header.themeToggleBtn.textContent = state.theme === 'dark' ? '☀️' : '🌙'; }
+        function showToast(message, type = 'success') { const toast = D.createElement('div'); toast.className = `toast ${type}`; toast.textContent = message; DOM.utils.toastContainer.appendChild(toast); setTimeout(() => toast.remove(), 4000); }
+
+        // =============================================
+        // ===        LÓGICA DE EXPORTACIÓN (CANVAS) ===
+        // =============================================
+        
+        async function exportImage(type = 'png') {
+            showToast('Generando exportación...', 'success');
+            try {
+                const canvas = await composeExportCanvas();
+                const dataUrl = canvas.toDataURL(`image/${type}`, type === 'jpeg' ? 0.9 : 1.0);
+                const link = D.createElement('a');
+                link.download = `manifiesto-niagara_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.${type}`;
+                link.href = dataUrl;
+                link.click();
+            } catch (error) { console.error("Error en exportación:", error); showToast("Error al generar imagen.", "error"); }
+        }
+
+        function composeExportCanvas() {
+            return new Promise((resolve) => {
+                const isDark = state.theme === 'dark';
+                const colors = { bg: isDark ? '#18191a' : '#f0f2f5', text: isDark ? '#e4e6eb' : '#1c1e21', textMuted: isDark ? '#b0b3b8' : '#606770', border: isDark ? '#495057' : '#ced4da' };
+                const W = 1920, H = 1080, P = 50;
+                const canvas = D.createElement('canvas');
+                canvas.width = W; canvas.height = H;
+                const ctx = canvas.getContext('2d');
+                
+                // Fondo y Título
+                ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, W, H);
+                ctx.fillStyle = colors.text; ctx.font = 'bold 36px ' + getComputedStyle(D.body).fontFamily;
+                ctx.textAlign = 'center'; ctx.fillText('Manifiesto de Carga Niagara', W/2, P + 10);
+                
+                const contentY = P + 60;
+
+                // --- Columna Izquierda (Layout del Camión) ---
+                const col1X = P;
+                const col1Width = W * 0.6 - P; // 60% del ancho para el camión
+                const vehicle = VEHICLE_CONFIGS[state.activeVehicleKey];
+                
+                const truckAvailableWidth = col1Width;
+                const truckAvailableHeight = H - contentY - P;
+                
+                const gridCellW = truckAvailableWidth / vehicle.rows;
+                const gridCellH = truckAvailableHeight / vehicle.cols;
+                const cellSize = Math.min(gridCellW, gridCellH) * 0.9; // Dejar un poco de margen
+                
+                const gridWidth = cellSize * vehicle.rows; const gridHeight = cellSize * vehicle.cols;
+                const gridX = col1X + (truckAvailableWidth - gridWidth) / 2;
+                const gridY = contentY + (truckAvailableHeight - gridHeight) / 2;
+                
+                ctx.fillStyle = colors.textMuted; ctx.font = 'bold 18px ' + getComputedStyle(D.body).fontFamily; ctx.textAlign = 'center';
+                ctx.fillText('INICIO (FONDO)', gridX, gridY - 20);
+                ctx.fillText('FIN (PUERTAS)', gridX + gridWidth, gridY - 20);
+
+                for(let r = 0; r < vehicle.rows; r++) {
+                    for(let c = 0; c < vehicle.cols; c++) {
+                        const cellX = gridX + r * cellSize; const cellY = gridY + c * cellSize;
+                        const cellData = state.truckGrid[r]?.[c];
+                        ctx.strokeStyle = colors.border; ctx.strokeRect(cellX, cellY, cellSize, cellSize);
+                        if(cellData?.type === 'pallet') {
+                            const product = state.products.find(p => p.id === cellData.productId);
+                            if(product) drawPallet(ctx, cellX, cellY, cellSize, cellSize, product);
+                        }
+                    }
+                }
+
+                // --- Columna Derecha (Datos y Manifiesto) ---
+                const col2X = W * 0.6 + P / 2;
+                let y2 = contentY;
+                ctx.textAlign = 'left'; ctx.font = 'bold 22px ' + getComputedStyle(D.body).fontFamily;
+                ctx.fillText('Datos del Envío', col2X, y2); y2 += 35;
+                ctx.font = '18px ' + getComputedStyle(D.body).fontFamily;
+                const shipmentDetails = [ `Stage: ${state.shipment.stage || 'N/A'}`, `Caja: ${state.shipment.trailerNumber || 'N/A'}`, `Shipment: ${state.shipment.deliveryNumber || 'N/A'}`, `Transportista: ${state.shipment.carrierLine || 'N/A'}`, `Destino: ${state.shipment.destination || 'N/A'}`, `Cliente: ${state.shipment.client || 'N/A'}` ];
+                shipmentDetails.forEach(text => { ctx.fillText(text, col2X, y2); y2 += 28; });
+                y2 += 30;
+                
+                ctx.font = 'bold 22px ' + getComputedStyle(D.body).fontFamily;
+                ctx.fillText('Resumen de Carga', col2X, y2); y2 += 35;
+                const manifestTable = D.querySelector('#manifest-container table');
+                if (manifestTable) {
+                    const rows = manifestTable.querySelectorAll('tr');
+                    rows.forEach((row) => {
+                        const cells = row.querySelectorAll('th, td');
+                        ctx.font = row.parentElement.tagName === 'THEAD' || row.parentElement.tagName === 'TFOOT' ? 'bold 18px ' + getComputedStyle(D.body).fontFamily : '18px ' + getComputedStyle(D.body).fontFamily;
+                        const colWidths = [180, 120, 120, 120];
+                        let currentX = col2X;
+                        cells.forEach((cell, cellIndex) => { ctx.fillText(cell.innerText, currentX, y2); currentX += colWidths[cellIndex]; });
+                        y2 += 30;
+                    });
+                }
+                
+                resolve(canvas);
+            });
+        }
+        
+        function drawPallet(ctx, x, y, w, h, product) {
+            ctx.fillStyle = product.color; ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+            ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+            ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.font = `bold ${Math.min(24, w/2.5)}px ` + getComputedStyle(D.body).fontFamily;
+            ctx.fillText(product.fngId.replace('FNG',''), x + w/2, y + h/2);
+        }
+
+        // =============================================
+        // ===            INICIALIZACIÓN             ===
+        // =============================================
+        
+        function init() {
+            loadState();
+            toggleTheme();
+            initializeGridState();
+            initializeEventListeners();
+            renderAll();
+            showToast('Planificador listo.', 'success');
+        }
+
+        init();
+    })();
+    </script>
+</body>
+</html>
+    
