@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Synapse - P2P Work OS</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        :root {
+            --bg-color: #1a1a1a; --surface-color: #2c2c2c; --primary-color: #0ea5e9;
+            --text-color: #f5f5f5; --border-color: #404040; --shadow-color: rgba(0,0,0,0.5);
+            --status-done: #10b981; --status-progress: #f59e0b; --status-stuck: #ef4444; --status-todo: #6b7280;
+        }
+        body {
+            font-family: 'Inter', sans-serif; background-color: var(--bg-color); color: var(--text-color);
+            margin: 0; padding: 20px;
+        }
+        .container { display: flex; flex-direction: column; align-items: center; }
+        h1 { color: var(--primary-color); text-shadow: 0 0 10px var(--primary-color); }
+
+        /* --- Panel de Conexión --- */
+        .connection-panel {
+            background-color: var(--surface-color); border: 1px solid var(--border-color);
+            padding: 20px; border-radius: 12px; margin-bottom: 20px; text-align: center;
+        }
+        .connection-panel input {
+            background-color: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color);
+            padding: 10px; border-radius: 6px; margin-right: 10px;
+        }
+        .connection-panel button {
+            background-color: var(--primary-color); color: white; border: none; padding: 10px 20px;
+            border-radius: 6px; cursor: pointer; font-weight: 500; transition: background-color 0.2s;
+        }
+        .connection-panel button:hover { background-color: #0284c7; }
+        #status { font-size: 0.9rem; margin-top: 10px; min-height: 20px; }
+
+        /* --- Estilos del Tablero (igual que antes) --- */
+        .board {
+            width: 100%; max-width: 1200px; background-color: var(--surface-color); border-radius: 12px;
+            padding: 20px; border: 1px solid var(--border-color); box-shadow: 0 10px 30px var(--shadow-color);
+            display: none; /* Oculto hasta conectar */
+        }
+        .task-group { margin-bottom: 25px; }
+        .task-group-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .task-group-header h2 { margin: 0; font-size: 1.5rem; }
+        .add-task-btn { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; transition: background-color 0.2s; }
+        .add-task-btn:hover { background-color: #0284c7; }
+        .task-grid { display: grid; grid-template-columns: 3fr 1fr 1fr 40px; gap: 10px; padding: 0 10px; }
+        .task-header { font-weight: 700; color: #aaa; padding-bottom: 5px; border-bottom: 2px solid var(--border-color); }
+        .task { display: contents; }
+        .task > div { background-color: var(--bg-color); padding: 12px; border-radius: 4px; display: flex; align-items: center; }
+        .task-name, .task-owner { cursor: text; }
+        .task-status select { width: 100%; padding: 5px; border-radius: 4px; border: none; color: white; font-weight: 500; }
+        .status-done { background-color: var(--status-done); } .status-progress { background-color: var(--status-progress); }
+        .status-stuck { background-color: var(--status-stuck); } .status-todo { background-color: var(--status-todo); }
+        .delete-task { grid-column: 4; background-color: transparent !important; color: #777; cursor: pointer; justify-content: center; transition: color 0.2s; }
+        .delete-task:hover { color: var(--status-stuck); }
+        [contenteditable]:focus { outline: 2px solid var(--primary-color); background-color: #333; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Project Synapse 🧠 (P2P OS)</h1>
+
+        <div class="connection-panel">
+            <input type="text" id="room-id" placeholder="Nombre de la Sala de Sincronización">
+            <button id="connect-btn">Conectar</button>
+            <div id="status">Estado: Desconectado</div>
+        </div>
+
+        <div class="board" id="board-container">
+            </div>
+    </div>
+
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- Elementos de la UI ---
+        const statusEl = document.getElementById('status');
+        const connectBtn = document.getElementById('connect-btn');
+        const roomIdInput = document.getElementById('room-id');
+        const boardContainer = document.getElementById('board-container');
+
+        // --- Estado de la Aplicación ---
+        let peer;
+        let connections = [];
+        let myPeerId = null;
+        let boardState = {
+            groups: { 'group_default': { name: 'Tareas Principales' } },
+            tasks: {}
+        };
+
+        // --- Lógica de Conexión P2P ---
+        connectBtn.addEventListener('click', () => {
+            const roomId = roomIdInput.value.trim();
+            if (!roomId) {
+                alert('Por favor, introduce un nombre para la sala.');
+                return;
+            }
+            initializePeer(roomId);
+            connectBtn.disabled = true;
+            roomIdInput.disabled = true;
+        });
+
+        function initializePeer(roomId) {
+            // Usamos el roomId como el ID del peer para que otros puedan encontrarlo.
+            // Esto es una simplificación; en una app real, el 'host' tendría un ID y compartiría la sala.
+            peer = new Peer(roomId, {
+                // Opcional: puedes configurar servidores STUN/TURN públicos aquí para mejorar la conectividad
+                // a través de redes complejas (NAT).
+            });
+
+            peer.on('open', id => {
+                myPeerId = id;
+                statusEl.textContent = `✅ Conectado! Tu ID de Sala es: ${id}. Esperando a otros...`;
+                boardContainer.style.display = 'block';
+
+                // Intenta conectarte a un peer con el mismo ID (si ya existe, nos unimos a su sesión)
+                // Esto es un truco para unirse a una "sala"
+                if (id !== roomId) { // Si el ID ya estaba tomado, PeerJS nos asigna uno nuevo.
+                    connectToPeer(roomId);
+                } else { // Somos los primeros, cargamos el estado guardado si existe.
+                    loadStateFromLocalStorage(roomId);
+                    renderBoard();
+                }
+            });
+
+            peer.on('connection', conn => {
+                setupConnection(conn);
+                // Cuando alguien se conecta a nosotros, le enviamos el estado actual del tablero.
+                conn.on('open', () => {
+                    conn.send({ type: 'full_sync', state: boardState });
+                });
+            });
+
+            peer.on('error', err => {
+                statusEl.textContent = `❌ Error: ${err.type}. Intenta con otro nombre de sala.`;
+                console.error(err);
+                connectBtn.disabled = false;
+                roomIdInput.disabled = false;
+            });
+        }
+
+        function connectToPeer(roomId) {
+            statusEl.textContent = `🔗 Conectando a la sala ${roomId}...`;
+            const conn = peer.connect(roomId);
+            setupConnection(conn);
+        }
+
+        function setupConnection(conn) {
+            connections.push(conn);
+            console.log(`Conexión establecida con ${conn.peer}`);
+            
+            conn.on('data', data => {
+                handleIncomingData(data);
+            });
+            
+            conn.on('close', () => {
+                connections = connections.filter(c => c.peer !== conn.peer);
+                console.log(`Conexión cerrada con ${conn.peer}`);
+            });
+        }
+        
+        // --- Lógica de Sincronización de Datos ---
+        function broadcast(data) {
+            connections.forEach(conn => conn.send(data));
+        }
+
+        function handleIncomingData(data) {
+            console.log('Datos recibidos:', data);
+            switch(data.type) {
+                case 'full_sync':
+                    boardState = data.state;
+                    break;
+                case 'add_task':
+                    boardState.tasks[data.taskId] = data.taskData;
+                    break;
+                case 'update_task':
+                    if (boardState.tasks[data.taskId]) {
+                        boardState.tasks[data.taskId][data.field] = data.value;
+                    }
+                    break;
+                case 'delete_task':
+                    delete boardState.tasks[data.taskId];
+                    break;
+            }
+            saveStateToLocalStorage(roomIdInput.value.trim());
+            renderBoard();
+        }
+
+        // --- Lógica de la UI y el Tablero (Renderizado y Eventos) ---
+        function renderBoard() {
+            boardContainer.innerHTML = '';
+            for (const groupId in boardState.groups) {
+                const group = boardState.groups[groupId];
+                const groupEl = document.createElement('div');
+                groupEl.className = 'task-group';
+                groupEl.innerHTML = `
+                    <div class="task-group-header">
+                        <h2>${group.name}</h2>
+                        <button class="add-task-btn" data-group-id="${groupId}">+ Añadir Tarea</button>
+                    </div>
+                    <div class="task-grid">
+                        <div class="task-header">Tarea</div><div class="task-header">Responsable</div>
+                        <div class="task-header">Estado</div><div></div>
+                    </div>
+                `;
+                const taskGrid = groupEl.querySelector('.task-grid');
+                
+                Object.entries(boardState.tasks || {}).filter(([_, task]) => task.groupId === groupId).forEach(([taskId, task]) => {
+                    const taskEl = document.createElement('div');
+                    taskEl.className = 'task';
+                    taskEl.dataset.taskId = taskId;
+                    taskEl.innerHTML = `
+                        <div class="task-name" contenteditable="true" data-field="name">${task.name}</div>
+                        <div class="task-owner" contenteditable="true" data-field="owner">${task.owner}</div>
+                        <div class="task-status">
+                            <select class="status-${task.status}" data-field="status">
+                                <option value="todo" ${task.status === 'todo' ? 'selected' : ''}>Pendiente</option>
+                                <option value="progress" ${task.status === 'progress' ? 'selected' : ''}>En Progreso</option>
+                                <option value="stuck" ${task.status === 'stuck' ? 'selected' : ''}>Atascado</option>
+                                <option value="done" ${task.status === 'done' ? 'selected' : ''}>Hecho</option>
+                            </select>
+                        </div>
+                        <div class="delete-task" title="Eliminar tarea">✖</div>`;
+                    taskGrid.appendChild(taskEl);
+                });
+                boardContainer.appendChild(groupEl);
+            }
+        }
+        
+        boardContainer.addEventListener('click', e => {
+            if (e.target.classList.contains('add-task-btn')) {
+                const groupId = e.target.dataset.groupId;
+                const taskId = 'task_' + Date.now();
+                const taskData = { name: 'Nueva Tarea', owner: 'N/A', status: 'todo', groupId };
+                boardState.tasks[taskId] = taskData;
+                broadcast({ type: 'add_task', taskId, taskData });
+                saveStateToLocalStorage(roomIdInput.value.trim());
+                renderBoard();
+            }
+            if (e.target.classList.contains('delete-task')) {
+                const taskId = e.target.closest('.task').dataset.taskId;
+                delete boardState.tasks[taskId];
+                broadcast({ type: 'delete_task', taskId });
+                saveStateToLocalStorage(roomIdInput.value.trim());
+                renderBoard();
+            }
+        });
+
+        boardContainer.addEventListener('input', e => { // 'input' es mejor que 'blur' para tiempo real
+            if (e.target.isContentEditable || e.target.tagName === 'SELECT') {
+                const taskEl = e.target.closest('.task');
+                const taskId = taskEl.dataset.taskId;
+                const field = e.target.dataset.field;
+                let value;
+
+                if(e.target.tagName === 'SELECT') {
+                    value = e.target.value;
+                    e.target.className = `status-${value}`; // Actualiza color
+                } else {
+                    value = e.target.textContent;
+                }
+                
+                boardState.tasks[taskId][field] = value;
+                broadcast({ type: 'update_task', taskId, field, value });
+                saveStateToLocalStorage(roomIdInput.value.trim());
+            }
+        });
+
+        // --- Persistencia en LocalStorage ---
+        function saveStateToLocalStorage(roomId) {
+            try {
+                localStorage.setItem(`synapse-board-${roomId}`, JSON.stringify(boardState));
+            } catch (e) {
+                console.error("Error al guardar en localStorage:", e);
+            }
+        }
+
+        function loadStateFromLocalStorage(roomId) {
+            try {
+                const savedState = localStorage.getItem(`synapse-board-${roomId}`);
+                if (savedState) {
+                    boardState = JSON.parse(savedState);
+                    console.log("Estado cargado desde localStorage.");
+                }
+            } catch(e) {
+                console.error("Error al cargar de localStorage:", e);
+            }
+        }
+    });
+    </script>
+</body>
+</html>
